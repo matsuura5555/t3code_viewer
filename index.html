@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>T3 Code | セッション管理</title><link rel="stylesheet" href="/style.css"><link rel="icon" href="data:,">
+<header><b><i> T3 </i> Code <span>/</span> セッション管理</b><button id="sync">更新中…</button></header>
+<main>
+<nav><button>全体管理</button><button>プロジェクト別</button><button>親セッション別</button><button>対応待ち一覧</button></nav>
+<div id="notice" role="alert"></div>
+<section id="stats"></section>
+<div class="controls"><select id="scope" aria-label="表示対象" hidden></select>
+<input id="search" type="search" placeholder="セッション・モデルを検索">
+<select id="filter" aria-label="状態"><option value="">すべての状態</option><option value="active">実行中のみ</option><option value="wait">対応待ちのみ</option><option value="error">エラーのみ</option></select>
+<label><input type="checkbox" id="hide">完了を隠す</label><button id="fold">すべて折りたたむ</button></div>
+<div id="tree"></div>
+<footer>親を第1階層として表示します。セッション名をクリックすると T3 Code で開きます。</footer>
+</main><script src="/app.js"></script></html>

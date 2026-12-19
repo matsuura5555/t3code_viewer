@@ -1,0 +1,12 @@
+.venv/
+__pycache__/
+*.py[cod]
+.playwright-cli/
+output/
+build/
+dist/
+*.spec
+*.sqlite*
+*.db
+.env*
+*.log
