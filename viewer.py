@@ -26,21 +26,36 @@ def model_effort(model):
     return None
 
 
-def usage_by_thread(db):
+def usage_totals(db):
     totals = {}
-    for tid, raw in db.execute(f"""
-            SELECT thread_id, payload_json
-            FROM {PREFIX}provider_turns WHERE completed_at IS NOT NULL AND status!='running'"""):
+    daily = {}
+    for tid, provider, day, archived, raw in db.execute(f"""
+            SELECT v.thread_id, COALESCE(NULLIF(pt.driver,''), pt.provider, t.default_provider),
+                   date(v.completed_at,'localtime'), t.archived_at IS NOT NULL OR p.archived_at IS NOT NULL,
+                   v.payload_json
+            FROM {PREFIX}provider_turns v
+            JOIN {PREFIX}threads t ON t.thread_id=v.thread_id
+            JOIN projection_projects p ON p.project_id=t.project_id
+            LEFT JOIN {PREFIX}provider_threads pt ON pt.provider_thread_id=v.provider_thread_id
+            WHERE v.completed_at IS NOT NULL AND v.status!='running'
+              AND t.deleted_at IS NULL AND p.deleted_at IS NULL"""):
         values = json.loads(raw).get("turnTokenUsage") or {}
         incoming, outgoing = values.get("inputTokens"), values.get("outputTokens")
         usage = totals.setdefault(tid, dict(tokens=0, measured=0, missing=0))
+        bucket = daily.setdefault((provider, day, archived), dict(
+            provider=provider, day=day, archived=bool(archived),
+            input=0, output=0, measured=0, missing=0))
         if values.get("usageStatus") == "complete" and all(
                 type(value) is int and value >= 0 for value in (incoming, outgoing)):
             usage["tokens"] += incoming + outgoing
             usage["measured"] += 1
+            bucket["input"] += incoming
+            bucket["output"] += outgoing
+            bucket["measured"] += 1
         else:
             usage["missing"] += 1
-    return totals
+            bucket["missing"] += 1
+    return totals, list(daily.values())
 
 
 def snapshot(home=HOME):
@@ -48,7 +63,7 @@ def snapshot(home=HOME):
     with closing(sqlite3.connect((home / "statev2.sqlite").as_uri() + "?mode=ro", uri=True)) as db:
         db.execute("BEGIN")
         projects = dict(db.execute("SELECT project_id,title FROM projection_projects WHERE deleted_at IS NULL AND archived_at IS NULL"))
-        usage = usage_by_thread(db)
+        usage, daily = usage_totals(db)
         requests = {}
         for tid, kind in db.execute(f"""SELECT thread_id,kind FROM {PREFIX}runtime_requests
                 WHERE resolved_at IS NULL AND status IN ('pending','open','waiting','requested')"""):
@@ -76,7 +91,7 @@ def snapshot(home=HOME):
                 relation=line.get("relationshipToParent"), status=status or "idle",
                 updated=updated, alerts=sorted(requests.get(tid, [])),
                 url=f"t3code://threads/{quote(env,safe='')}/{quote(tid,safe='')}", children=[])
-    return dict(projects=projects, nodes=forest(nodes))
+    return dict(projects=projects, nodes=forest(nodes), daily=daily)
 
 
 def forest(nodes):

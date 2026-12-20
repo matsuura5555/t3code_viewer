@@ -48,3 +48,12 @@ header{flex-wrap:wrap;gap:10px}input[type=search]{flex:1;min-width:140px}.model{
 }
 h2{flex-wrap:wrap;gap:6px}
 .effort{display:inline-block;margin-left:6px;font-size:12px;color:#087368;overflow-wrap:anywhere}
+#usagePanel{margin-bottom:20px}
+.usageHead,#usageCards{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.usageHead{margin-bottom:9px}
+.usageHead select{padding:4px 9px}
+.usageCard{flex:1 1 235px;background:white;border:1px solid #dce3eb;border-radius:12px;padding:13px 16px}
+.usageCard span,.usageCard div,.usageNote{color:#566b80;font-size:12px}
+.usageCard span{float:right}
+.usageCard strong{font-size:22px;margin:6px 0}
+.usageNote{margin-top:7px}

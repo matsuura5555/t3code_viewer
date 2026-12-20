@@ -8,7 +8,32 @@ let view = 0, nodes = [], projects = {}, byId = new Map(), folded = new Set(), b
 const waiting = n => n.alerts.length || n.status === 'waiting'
 const state = n => waiting(n) ? 'wait' : n.status === 'failed' ? 'error' : n.status === 'running' ? 'active' : ''
 const count = (list,key) => list.filter(n=>state(n)===key).length
+let daily = []
+function drawUsage(){
+  const start = new Date()
+  const days = Number($('period').value)
+  start.setDate(start.getDate() - days + 1)
+  const since = [start.getFullYear(),start.getMonth()+1,start.getDate()].map(n=>String(n).padStart(2,'0')).join('-')
+  const fmt = n => n.toLocaleString('ja-JP')
+  $('usageCards').innerHTML = Object.entries(providers).map(([id,name])=>{
+    let input=0, output=0, measured=0, missing=0
+    for(const row of daily){
+      if(row.provider!==id || (days && (!row.day || row.day<since))) continue
+      if(row.archived && !$('includeArchived').checked) continue
+      input+=row.input
+      output+=row.output
+      measured+=row.measured
+      missing+=row.missing
+    }
+    const total = measured ? fmt(input+output)+' tok' : missing ? '未計測' : '記録なし'
+    return `<div class="usageCard"><b>${name}</b><span>${fmt(measured)}ターン計測${missing?' · 未計測 '+fmt(missing)+'件':''}</span>
+      <strong>${total}</strong><div>${measured?'入力 '+fmt(input)+'　出力 '+fmt(output):'入力 —　出力 —'}</div></div>`
+  }).join('')
+}
+$('period').onchange = $('includeArchived').onchange = drawUsage
 function draw(){
+  $('usagePanel').hidden = view!==0
+  if(view===0) drawUsage()
   tabs.forEach((t,i)=>t.classList.toggle('selected',i===view))
   scope.hidden = view===0 || view===3
   filter.hidden = view===3
@@ -108,12 +133,14 @@ async function refresh(){
     const raw=await res.text()
     if(raw!==last){
       const data=JSON.parse(raw)
+      daily=data.daily || []
       nodes=data.nodes
       projects=data.projects
       byId=new Map(nodes.map(n=>[n.id,n]))
       draw()
       last=raw
     }
+    else if(view===0) drawUsage()
     $('notice').textContent=''
     $('sync').textContent='↻  '+new Date().toLocaleTimeString('ja-JP')+' 更新 · 5秒ごと'
   }catch{
