@@ -8,32 +8,43 @@ let view = 0, nodes = [], projects = {}, byId = new Map(), folded = new Set(), b
 const waiting = n => n.alerts.length || n.status === 'waiting'
 const state = n => waiting(n) ? 'wait' : n.status === 'failed' ? 'error' : n.status === 'running' ? 'active' : ''
 const count = (list,key) => list.filter(n=>state(n)===key).length
-let daily = []
-function drawUsage(){
-  const start = new Date()
-  const days = Number($('period').value)
-  start.setDate(start.getDate() - days + 1)
-  const since = [start.getFullYear(),start.getMonth()+1,start.getDate()].map(n=>String(n).padStart(2,'0')).join('-')
-  const fmt = n => n.toLocaleString('ja-JP')
-  $('usageCards').innerHTML = Object.entries(providers).map(([id,name])=>{
-    let input=0, output=0, measured=0, missing=0
-    for(const row of daily){
-      if(row.provider!==id || (days && (!row.day || row.day<since))) continue
-      if(row.archived && !$('includeArchived').checked) continue
-      input+=row.input
-      output+=row.output
-      measured+=row.measured
-      missing+=row.missing
-    }
-    const total = measured ? fmt(input+output)+' tok' : missing ? '未計測' : '記録なし'
-    return `<div class="usageCard"><b>${name}</b><span>${fmt(measured)}ターン計測${missing?' · 未計測 '+fmt(missing)+'件':''}</span>
-      <strong>${total}</strong><div>${measured?'入力 '+fmt(input)+'　出力 '+fmt(output):'入力 —　出力 —'}</div></div>`
-  }).join('')
+const dateLabel = seconds => new Date(seconds*1000).toLocaleString('ja-JP',{
+  month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'
+})
+function quotaRow(label, quota){
+  if(!quota) return `<div class="quota">${label}<span>情報なし</span></div>`
+  const expired = quota.reset && quota.reset*1000 <= Date.now()
+  if(expired) return `<div class="quota">${label}<span>更新待ち</span></div>`
+  const minutes = Math.ceil((quota.reset*1000-Date.now())/60000)
+  const remaining = [minutes>=1440?Math.floor(minutes/1440)+'日':'',
+    minutes>=60?Math.floor(minutes%1440/60)+'時間':'',minutes%60+'分'].join('')
+  const reset = quota.reset ? dateLabel(quota.reset)+' リセット（あと'+remaining+'）' : 'リセット日時なし'
+  return `<div class="quota">${label}<strong>${esc(quota.left)}%</strong><span>${reset}</span>
+    <progress aria-label="${label}の残り" max="100" value="${esc(quota.left)}"></progress></div>`
 }
-$('period').onchange = $('includeArchived').onchange = drawUsage
+let checking = false
+async function refreshLimits(){
+  if(checking || view!==0) return
+  checking=true
+  try{
+    const res=await fetch('/limits',{headers:{'X-Viewer':'limits'}})
+    if(!res.ok) throw Error()
+    const data=await res.json()
+    $('usageCards').innerHTML=Object.entries(providers).map(([id,name])=>{
+      const item=data[id]
+      const groups=(item.groups||[]).map(g=>
+        `${g.name?'<h4>'+esc(g.name)+'</h4>':''}${quotaRow('5時間',g['5h'])}${quotaRow('週間',g.weekly)}`
+      ).join('')
+      return `<div class="usageCard"><div class="usageHead"><b>${name}</b>
+        <span>${item.checked?dateLabel(item.checked)+' 取得':''}</span></div>
+        ${groups||esc(item.error||'情報なし')}</div>`
+    }).join('')
+  }catch{
+    $('usageCards').textContent='利用枠を取得できません。'
+  }finally{checking=false}
+}
 function draw(){
-  $('usagePanel').hidden = view!==0
-  if(view===0) drawUsage()
+  $('usagePanel').hidden=view!==0
   tabs.forEach((t,i)=>t.classList.toggle('selected',i===view))
   scope.hidden = view===0 || view===3
   filter.hidden = view===3
@@ -97,6 +108,7 @@ function draw(){
 }
 function change(i){
   view=i
+  if(i===0) refreshLimits()
   filter.value=''
   $('search').value=''
   folded.clear()
@@ -133,14 +145,12 @@ async function refresh(){
     const raw=await res.text()
     if(raw!==last){
       const data=JSON.parse(raw)
-      daily=data.daily || []
       nodes=data.nodes
       projects=data.projects
       byId=new Map(nodes.map(n=>[n.id,n]))
       draw()
       last=raw
     }
-    else if(view===0) drawUsage()
     $('notice').textContent=''
     $('sync').textContent='↻  '+new Date().toLocaleTimeString('ja-JP')+' 更新 · 5秒ごと'
   }catch{
@@ -148,7 +158,8 @@ async function refresh(){
     $('sync').textContent='再試行'
   }finally{busy=false}
 }
-$('sync').onclick=refresh
+$('sync').onclick=()=>{refresh();refreshLimits()}
+refreshLimits()
+setInterval(refreshLimits,30000)
 refresh()
 setInterval(refresh,5000)
-

@@ -5,14 +5,11 @@
 <main>
 <nav><button>全体管理</button><button>プロジェクト別</button><button>親セッション別</button><button>対応待ち一覧</button></nav>
 <div id="notice" role="alert"></div>
-<section id="stats"></section>
 <div id="usagePanel">
-<div class="usageHead"><b>プロバイダー別使用量</b>
-<select id="period" aria-label="集計期間"><option value="1">今日</option><option value="7" selected>直近7日</option><option value="30">直近30日</option><option value="0">全期間</option></select>
-<label><input id="includeArchived" type="checkbox">アーカイブを含む</label></div>
-<div id="usageCards"></div>
-<div class="usageNote">全プロジェクトの確定ターンを集計（PCの現地時間）。契約枠の残量や料金は含みません。</div>
+<div class="usageHead"><b>利用枠の残り</b><span>各CLIのアカウント · 2分間隔で取得</span></div>
+<div id="usageCards">利用枠を確認中…</div>
 </div>
+<section id="stats"></section>
 <div class="controls"><select id="scope" aria-label="表示対象" hidden></select>
 <input id="search" type="search" placeholder="セッション・モデル・effort・Issueを検索">
 <select id="filter" aria-label="状態"><option value="">すべての状態</option><option value="active">実行中のみ</option><option value="wait">対応待ちのみ</option><option value="error">エラーのみ</option></select>

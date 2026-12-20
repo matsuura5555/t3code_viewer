@@ -17,13 +17,10 @@ class ViewerTest(unittest.TestCase):
             (home / "environment-id").write_text("local")
             db = sqlite3.connect(home / "statev2.sqlite")
             db.executescript(f"""
-                CREATE TABLE {PREFIX}provider_threads(provider_thread_id,provider,driver);
-                INSERT INTO {PREFIX}provider_threads VALUES ('a','claudeAgent','claudeAgent'),('b','antigravity','antigravity');
-                CREATE TABLE {PREFIX}provider_turns(thread_id,status,completed_at,payload_json,provider_thread_id);
+                CREATE TABLE {PREFIX}provider_turns(thread_id,status,completed_at,payload_json);
                 INSERT INTO {PREFIX}provider_turns VALUES
-                    ('2','completed','2026-12-20T12:00:00Z','{{"turnTokenUsage":{{"usageStatus":"complete","inputTokens":8,"outputTokens":2}}}}','a'),
-                    ('2','completed',2,'{{}}','b'), ('2','running',NULL,'{{}}','a'),
-                    ('hidden','completed',3,'{{}}',NULL);
+                    ('2','completed',1,'{{"turnTokenUsage":{{"usageStatus":"complete","inputTokens":8,"outputTokens":2}}}}'),
+                    ('2','completed',2,'{{}}'), ('2','running',NULL,'{{}}');
                 CREATE TABLE projection_projects(project_id,title,deleted_at,archived_at);
                 INSERT INTO projection_projects VALUES ('a','A',NULL,NULL),('b','B',NULL,NULL),('c','C',NULL,'now');
                 CREATE TABLE {PREFIX}threads(thread_id,project_id,title,default_provider,payload_json,
@@ -54,13 +51,6 @@ class ViewerTest(unittest.TestCase):
             db.close()
             data = snapshot(home)
             rows = {n['id']:n for n in data['nodes']}
-            daily = {r['provider']:r for r in data['daily']}
-            self.assertEqual(daily['claudeAgent']['input'], 8)
-            self.assertEqual(daily['claudeAgent']['output'], 2)
-            self.assertEqual(daily['claudeAgent']['measured'], 1)
-            self.assertEqual(daily['claudeAgent']['missing'], 0)
-            self.assertEqual(daily['antigravity']['missing'], 1)
-            self.assertTrue(daily['codex']['archived'])
             self.assertNotIn('c', data['projects'])
             self.assertNotIn('hidden', rows)
             self.assertNotIn('hidden-project', rows)
