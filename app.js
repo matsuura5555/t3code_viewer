@@ -22,7 +22,7 @@ function draw(){
   const query = $('search').value.toLowerCase().trim()
   const key = view===3 ? 'wait' : filter.value
   const match = n => (!key || state(n)===key) && (!$('hide').checked || n.status!=='completed' || waiting(n)) &&
-    [n.title,projects[n.pid],n.provider,providers[n.provider],n.model,...(n.issues || []).map(i=>i.scope+i.key)].join(' ').toLowerCase().includes(query)
+    [n.title,projects[n.pid],n.provider,providers[n.provider],n.model,n.effort,...(n.issues || []).map(i=>i.scope+i.key)].join(' ').toLowerCase().includes(query)
   const matches = new Set(owned.filter(match).map(n=>n.id))
   const visible = new Set(matches)
   const filtering = key || query || $('hide').checked
@@ -60,7 +60,7 @@ function draw(){
       ${n.relation==='fork'?'<small>分岐</small>':''}
       ${badge(n.pending-Number(!!waiting(n)),'wait','配下待ち')}${badge(n.errors-Number(n.status==='failed'),'error','配下エラー')}</div>
       <span class="depth">第${n.depth}階層</span>
-      <span class="model" title="${esc(n.model)}">${esc(providers[n.provider]||n.provider)}<sub>${esc(n.model)}</sub></span>
+      <span class="model" title="${esc(n.model)}">${esc(providers[n.provider]||n.provider)}<span class="effort">effort: ${esc(n.effort || "未記録")}</span><sub>${esc(n.model)}</sub></span>
       <b class="${state(n)}">● ${esc(n.alerts.length?n.alerts.join('・')+'待ち':labels[n.status]||n.status)}</b></div>`
   }
   const summary = pid => {

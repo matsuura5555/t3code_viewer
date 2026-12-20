@@ -1,0 +1,40 @@
+name: Windows release
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: windows-release
+  cancel-in-progress: true
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - run: python -m unittest -v
+      - run: node --check app.js
+      - run: python -m pip install pyinstaller==6.22.3
+      - run: .\build.cmd
+      - name: Publish Windows x64 executable
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $exe = 'dist/T3CodeViewer-x64.exe'
+          $hash = (Get-FileHash $exe -Algorithm SHA256).Hash
+          $tag = "v0.2.$env:GITHUB_RUN_NUMBER"
+          $head = gh api "repos/$env:GITHUB_REPOSITORY/commits/main" --jq .sha
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          if ($head -ne $env:GITHUB_SHA) { exit 0 }
+          gh release create $tag $exe --target $env:GITHUB_SHA --latest --title "T3 Code Viewer $tag | Windows x64" --notes "Windows x64 / unsigned / SHA-256: $hash"

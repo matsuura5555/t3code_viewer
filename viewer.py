@@ -14,6 +14,18 @@ PORT = 8731
 PREFIX = "orchestration_v2_projection_"
 
 
+def model_effort(model):
+    options = model.get("options") or []
+    if isinstance(options, list):
+        options = {o.get("id"): o.get("value") for o in options if isinstance(o, dict)}
+    if isinstance(options, dict):
+        for key in ("reasoningEffort", "effort"):
+            value = options.get(key)
+            if isinstance(value, str) and value.strip():
+                return value.strip()
+    return None
+
+
 def usage_by_thread(db):
     totals = {}
     for tid, raw in db.execute(f"""
@@ -60,7 +72,7 @@ def snapshot(home=HOME):
             issues = [dict(key=issue.get("displayKey") or issue["key"], scope=issue.get("scope", ""))
                       for issue in data.get("issues") or [] if issue.get("key")]
             nodes[tid] = dict(issues=issues, usage=usage.get(tid), id=tid, pid=pid, title=title or "無題", provider=provider,
-                model=model.get("model"), parent=line.get("parentThreadId"), root=line.get("rootThreadId"),
+                model=model.get("model"), effort=model_effort(model), parent=line.get("parentThreadId"), root=line.get("rootThreadId"),
                 relation=line.get("relationshipToParent"), status=status or "idle",
                 updated=updated, alerts=sorted(requests.get(tid, [])),
                 url=f"t3code://threads/{quote(env,safe='')}/{quote(tid,safe='')}", children=[])

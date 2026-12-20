@@ -3,10 +3,14 @@ import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
-from viewer import snapshot, forest, PREFIX
+from viewer import snapshot, forest, PREFIX, model_effort
 
 
 class ViewerTest(unittest.TestCase):
+    def test_effort(self):
+        self.assertEqual(model_effort({"options": {"effort": "max"}}), "max")
+        self.assertIsNone(model_effort({"options": [{"id": "serviceTier", "value": "default"}]}))
+
     def test_cross_project(self):
         with tempfile.TemporaryDirectory() as tmp:
             home = Path(tmp)
@@ -27,10 +31,15 @@ class ViewerTest(unittest.TestCase):
                 INSERT INTO {PREFIX}runtime_requests VALUES ('17','user_input','pending',NULL),
                     ('4','command_approval','pending',NULL),('5','user_input','resolved','now');
             """)
+            def selection(value):
+                return dict(model="example", options=[dict(id="reasoningEffort", value=value)])
+
+            db.execute(f"UPDATE {PREFIX}runs SET payload_json=? WHERE run_id=2",
+                       (json.dumps(dict(modelSelection=selection("high"))),))
             for i in range(18):
                 parent = str(i-1) if i>2 else None
                 issues = [dict(key='7', displayKey='#7', scope='example/project')] if i == 2 else []
-                raw = json.dumps(dict(issues=issues, lineage=dict(parentThreadId=parent, relationshipToParent='subagent')))
+                raw = json.dumps(dict(modelSelection=selection("medium") if i in (2, 3) else {}, issues=issues, lineage=dict(parentThreadId=parent, relationshipToParent='subagent')))
                 db.execute(f"INSERT INTO {PREFIX}threads VALUES (?,?,?,'codex',?,?,NULL,NULL)",
                            (str(i), 'a' if i<10 else 'b', str(i), raw, i))
             db.executemany(f"INSERT INTO {PREFIX}threads VALUES (?,?,?,'codex',?,1,?,NULL)", [
@@ -48,6 +57,9 @@ class ViewerTest(unittest.TestCase):
             self.assertEqual(len(rows), 18)
             self.assertEqual(len(data['nodes']), 18)
             self.assertEqual(sum(not n['parent'] for n in rows.values()), 3)
+            self.assertEqual(rows['2']['effort'], 'medium')
+            self.assertEqual(rows['3']['effort'], 'high')
+            self.assertIsNone(rows['4']['effort'])
             self.assertEqual(rows['2']['usage'], dict(tokens=10, measured=1, missing=1))
             self.assertEqual(rows['2']['issues'][0]['key'], '#7')
             self.assertIsNone(rows['17']['usage'])
