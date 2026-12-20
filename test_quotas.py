@@ -34,3 +34,33 @@ class LimitsTest(unittest.TestCase):
         def fail():
             raise OSError("private")
         self.assertNotIn("private", str(read_provider(fail)))
+
+    def test_scoped_claude(self):
+        group, = parse_claude({"limits": [{"kind": "weekly_scoped",
+            "scope": {"model": {"display_name": "Fable"}}, "percent": 8}]})
+        self.assertEqual(group["model:Fable"]["left"], 92)
+        self.assertIsNone(group["weekly"])
+
+    def test_persistent_history(self):
+        from pathlib import Path
+        import tempfile
+        import time
+        from quotas import save_history
+
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / "samples.sqlite"
+            now = int(time.time())
+
+            def record(stamp, reset, label="A"):
+                quota = {"reset": reset, "left": 87.2}
+                save_history({"codex": {"checked": stamp,
+                    "groups": [{"name": label, "weekly": quota}]}}, db)
+                return quota["points"]
+
+            record(now-480, now-60)
+            record(now-360, now+1000, "B")
+            record(now-240, now+1000)
+            record(now-120, now+1001)
+            self.assertEqual(record(now, now+1000),
+                             [(now-240, 12.8), (now-120, 12.8), (now, 12.8)])
+            self.assertEqual(len(record(now, now+1000)), 3)

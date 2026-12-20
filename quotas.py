@@ -3,7 +3,9 @@ import http.client
 import json
 import os
 from pathlib import Path
+import sqlite3
 import subprocess
+from contextlib import closing
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -41,6 +43,10 @@ def parse_claude(data):
         item = data.get(key) or {}
         group[period] = used(item.get("utilization"), item.get("resets_at"))
     for item in data.get("limits") or []:
+        if item.get("kind") == "weekly_scoped":
+            name = ((item.get("scope") or {}).get("model") or {}).get("display_name")
+            if name:
+                group["model:" + name] = used(item.get("percent"), item.get("resets_at"))
         period = {"weekly_all": "weekly", "five_hour": "5h"}.get(item.get("kind"))
         if period and not group.get(period):
             group[period] = used(item.get("percent"), item.get("resets_at"))
@@ -132,17 +138,64 @@ def read_provider(fn):
         return {"error": "取得失敗・ログイン状態を確認"}
 
 
-_lock = threading.Lock()
+HISTORY = Path.home() / ".t3code_viewer" / "usage.sqlite"
+INTERVAL = 120
 _cache = {}
-_next = 0
+_ready = threading.Event()
+
+
+def save_history(data, path=HISTORY):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("""CREATE TABLE IF NOT EXISTS samples(
+            provider TEXT, label TEXT, period TEXT, stamp INTEGER, reset REAL, used REAL,
+            PRIMARY KEY(provider,label,period,stamp))""")
+        db.execute("DELETE FROM samples WHERE stamp < ?", (time.time()-8*86400,))
+        for provider, item in data.items():
+            for group in item.get("groups", []):
+                for period, quota in group.items():
+                    if period == "name" or not quota:
+                        continue
+                    stamp = item["checked"]
+                    reset = quota["reset"] or 0
+                    duration = 18000 if period == "5h" else 604800
+                    start = (reset or stamp) - duration
+                    key = (provider, group.get("name", ""), period)
+                    db.execute("INSERT OR REPLACE INTO samples VALUES (?,?,?,?,?,?)",
+                               (*key, stamp, reset, round(100-quota["left"], 1)))
+                    # Some providers round the reset timestamp differently on each request.
+                    quota["points"] = db.execute("""SELECT stamp,used FROM samples
+                        WHERE provider=? AND label=? AND period=? AND stamp BETWEEN ? AND ?
+                        AND abs(reset-?) <= 60 ORDER BY stamp""",
+                        (*key, start, stamp, reset)).fetchall()
+
+
+def sample():
+    global _cache
+    sources = {"codex": codex, "claudeAgent": claude, "antigravity": antigravity}
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        data = dict(zip(sources, pool.map(read_provider, sources.values())))
+    try:
+        save_history(data)
+    except (OSError, sqlite3.Error):
+        for item in data.values():
+            item["warning"] = "履歴の保存に失敗"
+    for provider, item in data.items():
+        if "error" in item and provider in _cache:
+            data[provider] = {**_cache[provider], **item}
+    _cache = data
+    _ready.set()
+
+
+def start_sampling():
+    def run():
+        while True:
+            started = time.monotonic()
+            sample()
+            time.sleep(max(1, INTERVAL - (time.monotonic()-started)))
+    threading.Thread(target=run, name="quota-sampler", daemon=True).start()
 
 
 def limits():
-    global _next, _cache
-    with _lock:
-        if time.monotonic() >= _next:
-            sources = {"codex": codex, "claudeAgent": claude, "antigravity": antigravity}
-            with ThreadPoolExecutor(max_workers=3) as pool:
-                _cache = dict(zip(sources, pool.map(read_provider, sources.values())))
-            _next = time.monotonic() + 120
-        return _cache
+    _ready.wait(25)
+    return _cache

@@ -1,5 +1,5 @@
 import json
-from quotas import limits
+from quotas import limits, start_sampling
 import sqlite3
 import webbrowser
 import sys
@@ -152,6 +152,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
+    ThreadingHTTPServer.allow_reuse_address = False
     try:
         server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
     except OSError:
@@ -160,12 +161,14 @@ if __name__ == "__main__":
                 same = response.read(65536) == (WEB / "index.html").read_bytes()
         except OSError:
             same = False
-        if same and "--no-browser" not in sys.argv:
-            webbrowser.open(f"http://127.0.0.1:{PORT}/")
+        if same:
+            if "--no-browser" not in sys.argv:
+                webbrowser.open(f"http://127.0.0.1:{PORT}/")
             sys.exit()
         server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         PORT = server.server_port
     with server:
+        start_sampling()
         url = f"http://127.0.0.1:{PORT}/"
         print(url, flush=True)
         print("Keep this window open. Press Ctrl+C to stop.", flush=True)
