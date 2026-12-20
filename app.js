@@ -22,7 +22,7 @@ function draw(){
   const query = $('search').value.toLowerCase().trim()
   const key = view===3 ? 'wait' : filter.value
   const match = n => (!key || state(n)===key) && (!$('hide').checked || n.status!=='completed' || waiting(n)) &&
-    [n.title,projects[n.pid],n.provider,providers[n.provider],n.model].join(' ').toLowerCase().includes(query)
+    [n.title,projects[n.pid],n.provider,providers[n.provider],n.model,...(n.issues || []).map(i=>i.scope+i.key)].join(' ').toLowerCase().includes(query)
   const matches = new Set(owned.filter(match).map(n=>n.id))
   const visible = new Set(matches)
   const filtering = key || query || $('hide').checked
@@ -43,6 +43,9 @@ function draw(){
   }
   if(!filtering && view===0) for(const pid of Object.keys(projects)) if(!groups.has(pid)) groups.set(pid,[])
   const row = n => {
+    const u = n.usage
+    const tokens = u?.measured ? u.tokens.toLocaleString('ja-JP')+' tok' : ''
+    const usage = u ? [tokens, u.missing ? '未計測 '+u.missing+'件' : ''].filter(Boolean).join(' / ') : ''
     const branch = n.children.some(id=>visible.has(id))
     const cross = n.pid!==byId.get(n.top).pid || (view===1 && n.pid!==scope.value)
     const badge = (num,cls,label)=> num ? `<small class="${cls}">${label} ${num}</small>` : ''
@@ -50,8 +53,10 @@ function draw(){
       <div class="name">${'<em></em>'.repeat(Math.min(12,n.depth-1))}
       ${branch?`<button data-fold="${esc(n.id)}" aria-expanded="${!folded.has(n.id)}" aria-label="配下を切り替え">${folded.has(n.id)?'›':'⌄'}</button>`:'<span class="leaf">•</span>'}
       <a href="${esc(n.url)}" title="${esc(n.title)}">${esc(n.title)}</a>
+      ${(n.issues || []).map(i=>`<small title="${esc(i.scope)}">${esc(i.key)}</small>`).join('')}
+      ${usage?`<small title="このセッションで確定したターンの入力＋出力">${usage}</small>`:''}
       ${cross?`<small>${esc(projects[n.pid])}</small>`:''}
-      ${n.detached?'<small>親を特定できません</small>':''}${n.archived?'<small>アーカイブ</small>':''}
+      ${n.detached?'<small>親を特定できません</small>':''}
       ${n.relation==='fork'?'<small>分岐</small>':''}
       ${badge(n.pending-Number(!!waiting(n)),'wait','配下待ち')}${badge(n.errors-Number(n.status==='failed'),'error','配下エラー')}</div>
       <span class="depth">第${n.depth}階層</span>

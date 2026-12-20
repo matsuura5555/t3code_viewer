@@ -13,8 +13,12 @@ class ViewerTest(unittest.TestCase):
             (home / "environment-id").write_text("local")
             db = sqlite3.connect(home / "statev2.sqlite")
             db.executescript(f"""
-                CREATE TABLE projection_projects(project_id,title,deleted_at);
-                INSERT INTO projection_projects VALUES ('a','A',NULL),('b','B',NULL);
+                CREATE TABLE {PREFIX}provider_turns(thread_id,status,completed_at,payload_json);
+                INSERT INTO {PREFIX}provider_turns VALUES
+                    ('2','completed',1,'{{"turnTokenUsage":{{"usageStatus":"complete","inputTokens":8,"outputTokens":2}}}}'),
+                    ('2','completed',2,'{{}}'), ('2','running',NULL,'{{}}');
+                CREATE TABLE projection_projects(project_id,title,deleted_at,archived_at);
+                INSERT INTO projection_projects VALUES ('a','A',NULL,NULL),('b','B',NULL,NULL),('c','C',NULL,'now');
                 CREATE TABLE {PREFIX}threads(thread_id,project_id,title,default_provider,payload_json,
                     updated_at,archived_at,deleted_at);
                 CREATE TABLE {PREFIX}runs(run_id,thread_id,ordinal,status,payload_json);
@@ -25,16 +29,28 @@ class ViewerTest(unittest.TestCase):
             """)
             for i in range(18):
                 parent = str(i-1) if i>2 else None
-                raw = json.dumps(dict(lineage=dict(parentThreadId=parent, relationshipToParent='subagent')))
+                issues = [dict(key='7', displayKey='#7', scope='example/project')] if i == 2 else []
+                raw = json.dumps(dict(issues=issues, lineage=dict(parentThreadId=parent, relationshipToParent='subagent')))
                 db.execute(f"INSERT INTO {PREFIX}threads VALUES (?,?,?,'codex',?,?,NULL,NULL)",
                            (str(i), 'a' if i<10 else 'b', str(i), raw, i))
+            db.executemany(f"INSERT INTO {PREFIX}threads VALUES (?,?,?,'codex',?,1,?,NULL)", [
+                ('hidden','a','Archived',json.dumps(dict(lineage=dict(parentThreadId='2'))),'now'),
+                ('hidden-project','c','Archived project','{}',None),
+            ])
+            db.execute(f"INSERT INTO {PREFIX}runtime_requests VALUES ('hidden','user_input','pending',NULL)")
             db.commit()
             db.close()
             data = snapshot(home)
             rows = {n['id']:n for n in data['nodes']}
+            self.assertNotIn('c', data['projects'])
+            self.assertNotIn('hidden', rows)
+            self.assertNotIn('hidden-project', rows)
             self.assertEqual(len(rows), 18)
             self.assertEqual(len(data['nodes']), 18)
             self.assertEqual(sum(not n['parent'] for n in rows.values()), 3)
+            self.assertEqual(rows['2']['usage'], dict(tokens=10, measured=1, missing=1))
+            self.assertEqual(rows['2']['issues'][0]['key'], '#7')
+            self.assertIsNone(rows['17']['usage'])
             self.assertEqual(rows['2']['pending'], 2)
             self.assertEqual(rows['2']['errors'], 1)
             self.assertEqual(rows['17']['depth'], 16)

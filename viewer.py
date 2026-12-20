@@ -14,11 +14,29 @@ PORT = 8731
 PREFIX = "orchestration_v2_projection_"
 
 
+def usage_by_thread(db):
+    totals = {}
+    for tid, raw in db.execute(f"""
+            SELECT thread_id, payload_json
+            FROM {PREFIX}provider_turns WHERE completed_at IS NOT NULL AND status!='running'"""):
+        values = json.loads(raw).get("turnTokenUsage") or {}
+        incoming, outgoing = values.get("inputTokens"), values.get("outputTokens")
+        usage = totals.setdefault(tid, dict(tokens=0, measured=0, missing=0))
+        if values.get("usageStatus") == "complete" and all(
+                type(value) is int and value >= 0 for value in (incoming, outgoing)):
+            usage["tokens"] += incoming + outgoing
+            usage["measured"] += 1
+        else:
+            usage["missing"] += 1
+    return totals
+
+
 def snapshot(home=HOME):
     env = (home / "environment-id").read_text().strip()
     with closing(sqlite3.connect((home / "statev2.sqlite").as_uri() + "?mode=ro", uri=True)) as db:
         db.execute("BEGIN")
-        projects = dict(db.execute("SELECT project_id,title FROM projection_projects WHERE deleted_at IS NULL"))
+        projects = dict(db.execute("SELECT project_id,title FROM projection_projects WHERE deleted_at IS NULL AND archived_at IS NULL"))
+        usage = usage_by_thread(db)
         requests = {}
         for tid, kind in db.execute(f"""SELECT thread_id,kind FROM {PREFIX}runtime_requests
                 WHERE resolved_at IS NULL AND status IN ('pending','open','waiting','requested')"""):
@@ -26,22 +44,25 @@ def snapshot(home=HOME):
             requests.setdefault(tid, set()).add(label)
         rows = db.execute(f"""
             SELECT t.thread_id,t.project_id,t.title,t.default_provider,t.payload_json,
-                   r.status,r.payload_json,t.updated_at,t.archived_at
+                   r.status,r.payload_json,t.updated_at
             FROM {PREFIX}threads t
             LEFT JOIN {PREFIX}runs r ON r.run_id = (
                 SELECT run_id FROM {PREFIX}runs WHERE thread_id=t.thread_id
                 ORDER BY ordinal DESC LIMIT 1)
-            WHERE t.deleted_at IS NULL ORDER BY t.updated_at DESC""")
+            WHERE t.deleted_at IS NULL AND t.archived_at IS NULL ORDER BY t.updated_at DESC""")
         nodes = {}
-        for tid, pid, title, provider, raw, status, run, updated, archived in rows:
+        for tid, pid, title, provider, raw, status, run, updated in rows:
+            if pid not in projects:
+                continue
             data = json.loads(raw)
             line = data.get("lineage") or {}
             model = (json.loads(run) if run else {}).get("modelSelection") or data.get("modelSelection") or {}
-            projects.setdefault(pid, pid)
-            nodes[tid] = dict(id=tid, pid=pid, title=title or "無題", provider=provider,
+            issues = [dict(key=issue.get("displayKey") or issue["key"], scope=issue.get("scope", ""))
+                      for issue in data.get("issues") or [] if issue.get("key")]
+            nodes[tid] = dict(issues=issues, usage=usage.get(tid), id=tid, pid=pid, title=title or "無題", provider=provider,
                 model=model.get("model"), parent=line.get("parentThreadId"), root=line.get("rootThreadId"),
                 relation=line.get("relationshipToParent"), status=status or "idle",
-                archived=bool(archived), updated=updated, alerts=sorted(requests.get(tid, [])),
+                updated=updated, alerts=sorted(requests.get(tid, [])),
                 url=f"t3code://threads/{quote(env,safe='')}/{quote(tid,safe='')}", children=[])
     return dict(projects=projects, nodes=forest(nodes))
 
